@@ -1,0 +1,70 @@
+version: 2.1
+
+orbs:
+  docker: circleci/docker@2.2.0
+
+jobs:
+  build-and-test:
+    docker:
+      - image: cimg/base:stable
+    steps:
+      - checkout
+      - setup_remote_docker:
+          version: 20.10.14
+          docker_layer_caching: true
+      
+      - run:
+          name: Build Docker image
+          command: |
+            docker build --target build -t meetup-k8s-app-build .
+            
+      - run:
+          name: Run tests
+          command: |
+            docker run --rm meetup-k8s-app-build sbt test
+            
+      - run:
+          name: Build final image
+          command: |
+            docker build -t meetup-k8s-app:${CIRCLE_SHA1} .
+            docker tag meetup-k8s-app:${CIRCLE_SHA1} meetup-k8s-app:latest
+            
+      - run:
+          name: Save Docker image
+          command: |
+            mkdir -p /tmp/docker
+            docker save meetup-k8s-app:${CIRCLE_SHA1} > /tmp/docker/image.tar
+            
+      - persist_to_workspace:
+          root: /tmp/docker
+          paths:
+            - image.tar
+
+  push-image:
+    docker:
+      - image: cimg/base:stable
+    steps:
+      - setup_remote_docker:
+          version: 20.10.14
+      - attach_workspace:
+          at: /tmp/docker
+      - run:
+          name: Load Docker image
+          command: |
+            docker load < /tmp/docker/image.tar
+      - run:
+          name: Push to registry (placeholder)
+          command: |
+            echo "Would push meetup-k8s-app:${CIRCLE_SHA1} to container registry"
+            # docker push meetup-k8s-app:${CIRCLE_SHA1}
+
+workflows:
+  build-test-deploy:
+    jobs:
+      - build-and-test
+      - push-image:
+          requires:
+            - build-and-test
+          filters:
+            branches:
+              only: master
